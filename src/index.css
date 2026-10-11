@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-pizza-cream text-pizza-charcoal font-body antialiased;
+  }
+  h1, h2, h3, h4 {
+    @apply font-display;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-pizza-red text-white font-semibold px-6 py-3 rounded-xl transition-all duration-200 hover:bg-pizza-red-dark hover:shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-secondary {
+    @apply bg-white text-pizza-charcoal font-semibold px-6 py-3 rounded-xl border-2 border-pizza-cream-dark transition-all duration-200 hover:border-pizza-red hover:text-pizza-red active:scale-95;
+  }
+  .btn-success {
+    @apply bg-pizza-green text-white font-semibold px-6 py-3 rounded-xl transition-all duration-200 hover:bg-pizza-green-dark hover:shadow-lg active:scale-95;
+  }
+  .input-field {
+    @apply w-full px-4 py-3 rounded-xl border-2 border-pizza-cream-dark bg-white text-pizza-charcoal placeholder-gray-400 transition-all duration-200 focus:border-pizza-red focus:outline-none focus:ring-2 focus:ring-pizza-red/20;
+  }
+  .card {
+    @apply bg-white rounded-2xl shadow-sm border border-pizza-cream-dark/50 overflow-hidden transition-all duration-300;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #FFF8F0;
+}
+::-webkit-scrollbar-thumb {
+  background: #E63946;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #C1121F;
+}
