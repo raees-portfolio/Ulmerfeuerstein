@@ -1,163 +1,156 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ShoppingBag, Plus, Minus, Trash2, Truck, Store, Check, UserCheck, Lock } from 'lucide-react'
+import { ArrowLeft, ShoppingBag, Plus, Minus, Trash2, Truck, Store, Check, Ticket } from 'lucide-react'
 import { useCart } from '../context/CartContext'
-import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
+import { useAuth } from '../context/AuthContext'
 import AuthModal from '../components/AuthModal'
+import AddressFields from '../components/AddressFields'
+import { AddressErrors, DeliveryAddress, validateDeliveryAddress, validatePersonName, validatePhone } from '../lib/address'
+import { checkDeliveryAddress, DeliveryValidationError } from '../lib/delivery'
+import { getScheduledSlots } from '../lib/scheduling'
 
 export default function Checkout() {
   const { items, total, removeItem, updateQuantity, clearCart } = useCart()
   const { user, profile } = useAuth()
   const navigate = useNavigate()
 
-  const [name, setName] = useState('')
+  const [firstName, setFirstName] = useState('')
+  const [lastName, setLastName] = useState('')
   const [phone, setPhone] = useState('')
-  const [street, setStreet] = useState('')
-  const [houseNumber, setHouseNumber] = useState('')
-  const [postalCode, setPostalCode] = useState('')
-  const [city, setCity] = useState('')
+  const [address, setAddress] = useState<DeliveryAddress>({ street: '', house_number: '', postal_code: '', city: '' })
+  const [deliveryInstructions, setDeliveryInstructions] = useState('')
   const [type, setType] = useState<'lieferung' | 'abholung'>('lieferung')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<AddressErrors>({})
+  const [authOpen, setAuthOpen] = useState(false)
+  const [pickupTime, setPickupTime] = useState('')
+  const [voucherCode, setVoucherCode] = useState('')
+  const [voucherMessage, setVoucherMessage] = useState('')
+  const [voucherReserved, setVoucherReserved] = useState(false)
+  const pickupSlots = getScheduledSlots()
 
-  // Unsichtbares Bot-Feld (Honeypot)
-  const [hpField, setHpField] = useState('')
-
-  // Profil-Daten automatisch eintragen, wenn der User eingeloggt ist
   useEffect(() => {
-    if (profile) {
-      if (profile.full_name) setName(profile.full_name)
-      if (profile.phone) setPhone(profile.phone)
-      if (profile.address) {
-        // Versuche die Adresse grob aufzuteilen, falls sie als Gesamtstring gespeichert ist
-        setStreet(profile.address)
-      }
-    }
+    if (!profile) return
+    setFirstName(current => current || profile.first_name || profile.full_name.split(/\s+/)[0] || '')
+    setLastName(current => current || profile.last_name || profile.full_name.split(/\s+/).slice(1).join(' '))
+    setPhone(current => current || profile.phone || '')
+    setAddress(current => current.street ? current : {
+      street: profile.street || '',
+      house_number: profile.house_number || '',
+      postal_code: profile.postal_code || '',
+      city: profile.city || '',
+    })
+    setDeliveryInstructions(current => current || profile.delivery_instructions || '')
   }, [profile])
-const handleSubmit = async (e: React.FormEvent) => {
+
+  const reserveVoucher = async () => {
+    setVoucherMessage('')
+    setVoucherReserved(false)
+    if (!voucherCode.trim()) {
+      setVoucherMessage('Bitte einen Gutschein-Code eingeben.')
+      return
+    }
+    const { data, error: voucherError } = await supabase.rpc('reserve_loyalty_voucher', {
+      p_code: voucherCode.trim(),
+    })
+    if (voucherError) {
+      setVoucherMessage(voucherError.message)
+      return
+    }
+    const result = data as { reward_description: string }
+    setVoucherReserved(true)
+    setVoucherMessage(`${result.reward_description} wurde für diese Bestellung reserviert.`)
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+    setFieldErrors({})
 
     if (!user) {
-      setError('Bitte melde dich an, um zu bestellen.')
-      setIsAuthModalOpen(true)
+      setError('Bitte melde dich an oder erstelle ein Kundenkonto, um sicher zu bestellen.')
+      setAuthOpen(true)
       return
     }
 
-    // SICHERHEIT: Prüfen, ob die E-Mail-Adresse verifiziert wurde!
-    // Supabase speichert das Verifizierungsdatum in user.email_confirmed_at
-    if (!user.email_confirmed_at) {
-      setError('Bitte bestätige zuerst deine E-Mail-Adresse über den Link, den wir dir gesendet haben, bevor du bestellst.')
+    if (type === 'abholung' && !pickupTime) {
+      setError('Bitte wähle eine Abholzeit.')
       return
     }
 
-    // ... ab hier geht die normale Validierung weiter (Bot-Schutz, Name, Telefon, Adresse etc.)
-
-    // 1. Bot-Schutz (Honeypot)
-    if (hpField.trim() !== '') {
-      setError('Spam erkannt.')
-      return
+    const errors: AddressErrors = {
+      first_name: validatePersonName(firstName),
+      last_name: validatePersonName(lastName),
+      phone: validatePhone(phone),
+      ...(type === 'lieferung' ? validateDeliveryAddress(address) : {}),
     }
-
-    // 2. Name: Vor- und Nachname mit je min. 2 Zeichen
-    const cleanName = name.trim()
-    const nameParts = cleanName.split(/\s+/)
-    if (nameParts.length < 2 || nameParts[0].length < 2 || nameParts[1].length < 2) {
-      setError('Bitte gib deinen vollständigen Vor- und Nachnamen ein.')
+    setFieldErrors(errors)
+    if (Object.values(errors).some(Boolean)) {
+      setError('Bitte prüfe deine Kontaktdaten und Lieferadresse.')
       return
-    }
-
-    // 3. Telefonnummer: Muss mit 0 oder + beginnen
-    const cleanPhone = phone.trim()
-    const phoneRegex = /^(\+49|0)[\d\s\-]{7,15}$/
-    if (!phoneRegex.test(cleanPhone)) {
-      setError('Bitte gib eine gültige Telefonnummer mit Vorwahl an (z.B. 0173 1234567).')
-      return
-    }
-
-    // 4. Adresse (bei Lieferung): Feste PLZ-Prüfung für dein Liefergebiet
-    let fullAddress = ''
-    if (type === 'lieferung') {
-      const allowedPLZs = ['89231', '89233', '89073', '89075', '89077', '89079'] // An deine Region anpassen
-      
-      if (!street.trim() || street.trim().length < 3) {
-        setError('Bitte gib eine gültige Straße ein.')
-        return
-      }
-      if (!houseNumber.trim()) {
-        setError('Bitte gib deine Hausnummer an.')
-        return
-      }
-      if (postalCode.trim() && !allowedPLZs.includes(postalCode.trim())) {
-        setError(`Wir liefern aktuell nur in folgende PLZ-Gebiete: ${allowedPLZs.join(', ')}`)
-        return
-      }
-      fullAddress = `${street.trim()} ${houseNumber.trim()}, ${postalCode.trim()} ${city.trim()}`.trim()
     }
 
     if (items.length === 0) {
       setError('Dein Warenkorb ist leer.')
       return
     }
+    if (items.some(item => !item.menu_item_id || !item.variant_id || item.toppings.some(topping => !topping.id))) {
+      setError('Ein gespeicherter Warenkorbartikel ist veraltet. Bitte entferne ihn und füge das Gericht erneut über die aktuelle Speisekarte hinzu.')
+      return
+    }
 
     setSubmitting(true)
 
     try {
-      const orderNumber = parseInt(Date.now().toString().slice(-6), 10)
-
-      const { data: orderData, error: orderError } = await supabase
-        .from('orders')
-        .insert([
-          {
-            order_number: orderNumber,
-            user_id: user.id, // Verknüpfung mit dem Kundenkonto
-            customer_name: cleanName,
-            phone: cleanPhone,
-            address: type === 'lieferung' ? fullAddress : null,
-            type,
-            notes: notes.trim() || null,
-            total: Number(total || 0),
-            status: 'new'
-          }
-        ])
-        .select()
-
-      if (orderError) throw orderError
-
-      const newOrder = orderData && orderData[0]
-      if (!newOrder) throw new Error("Bestellung konnte nicht zurückgelesen werden.")
-
-      if (items.length > 0) {
-        const orderItems = items.map(item => {
-          const uPrice = Number(item.unit_price ?? item.price ?? 0)
-          const lTotal = Number(item.line_total ?? (uPrice * item.quantity))
-
-          return {
-            order_id: newOrder.id,
-            pizza_name: item.pizza_name,
-            pizza_image_url: item.pizza_image_url,
-            size: item.size,
-            quantity: item.quantity,
-            unit_price: uPrice,
-            toppings: item.toppings,
-            line_total: lTotal,
-          }
-        })
-
-        const { error: itemsError } = await supabase.from('order_items').insert(orderItems)
-        if (itemsError) throw itemsError
+      let deliveryCheckId: string | null = null
+      if (type === 'lieferung') {
+        deliveryCheckId = await checkDeliveryAddress(address)
       }
 
-      clearCart()
-      navigate(`/bestellt/${newOrder.order_number || orderNumber}`)
+      const { data, error: orderError } = await supabase.rpc('place_order', {
+        p_order: {
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          phone: phone.trim(),
+          type,
+          street: type === 'lieferung' ? address.street.trim() : '',
+          house_number: type === 'lieferung' ? address.house_number.trim() : '',
+          postal_code: type === 'lieferung' ? address.postal_code.trim() : '',
+          city: type === 'lieferung' ? address.city.trim() : '',
+          delivery_check_id: deliveryCheckId,
+          delivery_instructions: type === 'lieferung' ? deliveryInstructions.trim() : '',
+          delivery_time: type === 'abholung' ? pickupTime : null,
+          loyalty_voucher_code: voucherReserved ? voucherCode.trim().toUpperCase() : null,
+          notes: notes.trim(),
+        },
+        p_items: items.map(item => ({
+          menu_item_id: item.menu_item_id,
+          variant_id: item.variant_id,
+          quantity: item.quantity,
+          topping_ids: item.toppings.map(topping => topping.id),
+        })),
+      })
+      if (orderError) throw orderError
+      if (!data || typeof data.order_number !== 'number') throw new Error('Bestellung wurde nicht bestätigt. Bitte versuche es erneut.')
 
-    } catch (err: any) {
-      console.error("Fehler bei der Bestellung:", err)
-      const msg = err?.message || err?.details || 'Unbekannter Fehler'
-      setError(`Bestellung konnte nicht gesendet werden: ${msg}`)
+      clearCart()
+      navigate(`/bestellt/${data.order_number}`)
+
+    } catch (submitError) {
+      console.error('Fehler bei der Bestellung:', submitError)
+      if (submitError instanceof DeliveryValidationError) {
+        setFieldErrors(current => ({ ...current, ...submitError.fieldErrors }))
+      }
+      setError(submitError instanceof DeliveryValidationError
+        ? submitError.code === 'outside_delivery_area'
+          ? 'Leider liefern wir aktuell nicht in dieses Gebiet.'
+          : submitError.message
+        : submitError instanceof Error
+          ? submitError.message
+          : 'Bestellung konnte nicht gesendet werden. Bitte versuche es erneut.')
     } finally {
       setSubmitting(false)
     }
@@ -176,8 +169,6 @@ const handleSubmit = async (e: React.FormEvent) => {
 
   return (
     <div className="min-h-screen bg-pizza-cream pt-20 pb-12">
-      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
-
       <div className="max-w-5xl mx-auto px-4 sm:px-6">
         <Link to="/" className="inline-flex items-center gap-2 text-gray-600 hover:text-pizza-red transition-colors mb-6">
           <ArrowLeft className="w-4 h-4" /> Weiter bestellen
@@ -185,48 +176,9 @@ const handleSubmit = async (e: React.FormEvent) => {
 
         <h1 className="text-4xl font-display font-bold text-pizza-charcoal mb-8">Checkout</h1>
 
-        {/* Hinweis, wenn nicht eingeloggt */}
-        {!user && (
-          <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Lock className="w-5 h-5 text-amber-600" />
-              <p className="text-sm text-amber-800">
-                Bitte melde dich an oder erstelle ein Konto, um bestellen zu können.
-              </p>
-            </div>
-            <button 
-              type="button" 
-              onClick={() => setIsAuthModalOpen(true)}
-              className="btn-primary text-sm py-2 px-4"
-            >
-              Anmelden / Registrieren
-            </button>
-          </div>
-        )}
-
-        {user && (
-          <div className="mb-6 p-3 bg-green-50 border border-green-200 rounded-xl flex items-center gap-2 text-green-800 text-sm font-medium">
-            <UserCheck className="w-5 h-5 text-green-600" />
-            Eingeloggt als {user.email} (Deine Daten wurden automatisch geladen)
-          </div>
-        )}
-
         <div className="grid lg:grid-cols-5 gap-6">
           <div className="lg:col-span-3">
-            <form onSubmit={handleSubmit} className="space-y-6">
-              
-              {/* Unsichtbares Bot-Feld (Honeypot) */}
-              <div style={{ display: 'none' }} aria-hidden="true">
-                <input 
-                  type="text" 
-                  name="website" 
-                  value={hpField} 
-                  onChange={e => setHpField(e.target.value)} 
-                  tabIndex={-1} 
-                  autoComplete="off" 
-                />
-              </div>
-
+            <form id="checkout-submit" onSubmit={handleSubmit} className="space-y-6">
               <div className="card p-5">
                 <h2 className="font-display font-bold text-xl mb-4">Lieferung oder Abholung?</h2>
                 <div className="grid grid-cols-2 gap-3">
@@ -257,45 +209,79 @@ const handleSubmit = async (e: React.FormEvent) => {
                     </div>
                   </button>
                 </div>
+                {type === 'abholung' && (
+                  <label className="mt-4 block text-sm font-medium text-gray-600">Gewünschte Abholzeit *
+                    <select value={pickupTime} onChange={event => setPickupTime(event.target.value)} className="input-field mt-1" required>
+                      <option value="">Zeit auswählen</option>
+                      {pickupSlots.map(slot => (
+                        <option key={slot.value} value={slot.value}>{slot.label}</option>
+                      ))}
+                    </select>
+                    <span className="mt-1 block text-xs text-gray-500">Die Abholzeit kann in 15-Minuten-Schritten gewählt werden.</span>
+                  </label>
+                )}
               </div>
 
               <div className="card p-5 space-y-4">
                 <h2 className="font-display font-bold text-xl">Kontaktdaten</h2>
-                <div>
-                  <label className="block text-sm font-medium text-gray-600 mb-1.5">Name *</label>
-                  <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="Vor- und Nachname" className="input-field" required />
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label className="block text-sm font-medium text-gray-600">Vorname *
+                    <input type="text" autoComplete="given-name" value={firstName} onChange={event => setFirstName(event.target.value)} className="input-field mt-1" required aria-invalid={Boolean(fieldErrors.first_name)} />
+                    {fieldErrors.first_name && <span className="block text-xs text-red-700 mt-1">{fieldErrors.first_name}</span>}
+                  </label>
+                  <label className="block text-sm font-medium text-gray-600">Nachname *
+                    <input type="text" autoComplete="family-name" value={lastName} onChange={event => setLastName(event.target.value)} className="input-field mt-1" required aria-invalid={Boolean(fieldErrors.last_name)} />
+                    {fieldErrors.last_name && <span className="block text-xs text-red-700 mt-1">{fieldErrors.last_name}</span>}
+                  </label>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-600 mb-1.5">Telefonnummer *</label>
-                  <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="z.B. 0173 1234567" className="input-field" required />
+                  <input type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="z.B. 0173 1234567" className="input-field" required aria-invalid={Boolean(fieldErrors.phone)} />
+                  {fieldErrors.phone && <span className="block text-xs text-red-700 mt-1">{fieldErrors.phone}</span>}
                 </div>
-
                 {type === 'lieferung' && (
-                  <div className="space-y-3 pt-2">
-                    <label className="block text-sm font-bold text-gray-700">Lieferadresse *</label>
-                    <div className="grid grid-cols-3 gap-3">
-                      <div className="col-span-2">
-                        <input type="text" value={street} onChange={e => setStreet(e.target.value)} placeholder="Straße" className="input-field" required />
-                      </div>
-                      <div>
-                        <input type="text" value={houseNumber} onChange={e => setHouseNumber(e.target.value)} placeholder="Nr." className="input-field" required />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <input type="text" value={postalCode} onChange={e => setPostalCode(e.target.value)} placeholder="PLZ (z.B. 89231)" maxLength={5} className="input-field" required />
-                      </div>
-                      <div>
-                        <input type="text" value={city} onChange={e => setCity(e.target.value)} placeholder="Ort" className="input-field" required />
-                      </div>
-                    </div>
+                  <>
+                    <AddressFields address={address} errors={fieldErrors} idPrefix="checkout" onChange={(field, value) => setAddress(current => ({ ...current, [field]: value }))} />
+                    <label className="block text-sm font-medium text-gray-600">Lieferhinweise (optional)
+                      <input type="text" value={deliveryInstructions} onChange={event => setDeliveryInstructions(event.target.value)} maxLength={240} placeholder="Etage, Wohnungsnummer, Klingelschild..." className="input-field mt-1" />
+                    </label>
+                  </>
+                )}
+                {user && (
+                  <p className="text-sm text-pizza-green">Bestellung wird sicher deinem Kundenkonto zugeordnet.</p>
+                )}
+                {!user && (
+                  <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                    Für eine sichere Bestellung ist ein Kundenkonto erforderlich. <button type="button" onClick={() => setAuthOpen(true)} className="font-semibold underline">Anmelden oder Konto erstellen</button>
                   </div>
                 )}
-
                 <div>
                   <label className="block text-sm font-medium text-gray-600 mb-1.5">Notiz (optional)</label>
                   <textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="z.B. ohne Zwiebeln, klingeln bei..." rows={3} className="input-field resize-none" />
                 </div>
+              </div>
+
+              <div className="card p-5">
+                <div className="mb-3 flex items-center gap-2">
+                  <Ticket className="h-5 w-5 text-pizza-red" />
+                  <h2 className="font-display font-bold text-xl">Gutschein einlösen</h2>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    value={voucherCode}
+                    onChange={event => {
+                      setVoucherCode(event.target.value.toUpperCase())
+                      setVoucherReserved(false)
+                      setVoucherMessage('')
+                    }}
+                    placeholder="Gutschein-Code"
+                    className="input-field flex-1 font-mono uppercase"
+                  />
+                  <button type="button" onClick={() => void reserveVoucher()} className="btn-secondary shrink-0">Gutschein prüfen</button>
+                </div>
+                {voucherMessage && (
+                  <p role="status" className={`mt-3 text-sm ${voucherReserved ? 'text-pizza-green' : 'text-red-700'}`}>{voucherMessage}</p>
+                )}
               </div>
 
               <div className="card p-5 bg-pizza-cream-dark/20">
@@ -308,15 +294,15 @@ const handleSubmit = async (e: React.FormEvent) => {
 
               {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
 
-              <button type="submit" disabled={submitting} className="btn-primary w-full text-lg py-4 flex items-center justify-center gap-2">
-                {submitting ? (
+              <button type="submit" disabled={submitting || !user} className="btn-primary w-full text-lg py-4 flex items-center justify-center gap-2 disabled:opacity-60">
+                {submitting? (
                   <>
                     <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent" />
                     Bestellung wird gesendet...
                   </>
                 ) : (
                   <>
-                    <Check className="w-5 h-5" /> Bestellung abschicken ({Number(total ?? 0).toFixed(2).replace('.', ',')}€)
+                    <Check className="w-5 h-5" /> Bestellung abschicken ({total.toFixed(2).replace('.', ',')}€)
                   </>
                 )}
               </button>
@@ -333,9 +319,7 @@ const handleSubmit = async (e: React.FormEvent) => {
                     <div className="flex-1 min-w-0">
                       <p className="font-semibold text-sm truncate">{item.pizza_name}</p>
                       <p className="text-xs text-gray-500">{item.size}</p>
-                      {item.toppings && item.toppings.length > 0 && (
-                        <p className="text-xs text-pizza-green mt-0.5">+ {item.toppings.map(t => t.name).join(', ')}</p>
-                      )}
+                      {item.toppings.length > 0 && <p className="text-xs text-pizza-green mt-0.5">+ {item.toppings.map(t => t.name).join(', ')}</p>}
                       <div className="flex items-center justify-between mt-2">
                         <div className="flex items-center gap-1.5">
                           <button type="button" onClick={() => updateQuantity(item.id, item.quantity - 1)} className="w-7 h-7 rounded-lg border border-pizza-cream-dark flex items-center justify-center hover:border-pizza-red transition-colors"><Minus className="w-3 h-3" /></button>
@@ -343,9 +327,7 @@ const handleSubmit = async (e: React.FormEvent) => {
                           <button type="button" onClick={() => updateQuantity(item.id, item.quantity + 1)} className="w-7 h-7 rounded-lg border border-pizza-cream-dark flex items-center justify-center hover:border-pizza-red transition-colors"><Plus className="w-3 h-3" /></button>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-pizza-red text-sm">
-                            {Number(item.unit_price ?? item.price ?? item.line_total ?? 0).toFixed(2).replace('.', ',')} €
-                          </span>
+                          <span className="font-bold text-pizza-red text-sm">{item.line_total.toFixed(2).replace('.', ',')}€</span>
                           <button type="button" onClick={() => removeItem(item.id)} className="text-gray-400 hover:text-red-500 transition-colors"><Trash2 className="w-4 h-4" /></button>
                         </div>
                       </div>
@@ -354,19 +336,11 @@ const handleSubmit = async (e: React.FormEvent) => {
                 ))}
               </div>
               <div className="mt-4 pt-4 border-t border-pizza-cream-dark/30">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-gray-600">Zwischensumme</span>
-                  <span className="font-semibold">{Number(total ?? 0).toFixed(2).replace('.', ',')}€</span>
-                </div>
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-gray-600">Lieferkosten</span>
-                  <span className="font-semibold text-pizza-green">{type === 'lieferung' ? 'Kostenlos' : '—'}</span>
-                </div>
-                <div className="flex items-center justify-between text-lg">
-                  <span className="font-bold">Gesamt</span>
-                  <span className="font-bold text-pizza-red">{Number(total ?? 0).toFixed(2).replace('.', ',')}€</span>
-                </div>
+                <div className="flex items-center justify-between mb-1"><span className="text-gray-600">Zwischensumme</span><span className="font-semibold">{total.toFixed(2).replace('.', ',')} €</span></div>
+                <div className="flex items-center justify-between mb-3"><span className="text-gray-600">Lieferkosten</span><span className="font-semibold text-pizza-green">{type === 'lieferung' ? 'Kostenlos' : '—'}</span></div>
+                <div className="flex items-center justify-between text-lg"><span className="font-bold">Gesamt</span><span className="font-bold text-pizza-red">{total.toFixed(2).replace('.', ',')} €</span></div>
               </div>
+              <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
             </div>
           </div>
         </div>

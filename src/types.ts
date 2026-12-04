@@ -20,25 +20,67 @@ export interface Topping {
   sort_order: number
 }
 
-export interface CartItem {
+export interface MenuCategory {
   id: string
-  pizza_id: string
-  pizza_name: string
-  pizza_image_url: string
-  size: '26cm' | '32cm'
-  quantity: number
-  unit_price: number
-  toppings: { name: string; price: number }[]
-  line_total: number
+  name: string
+  slug: string
+  sort_order: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
 }
 
-export interface OrderItemData {
+export interface MenuItemVariant {
+  id: string
+  menu_item_id: string
+  name: string
+  price: number
+  sort_order: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface MenuItem {
+  id: string
+  category_id: string
+  legacy_pizza_id: string | null
+  name: string
+  description: string
+  ingredients: string
+  image_url: string
+  is_active: boolean
+  sort_order: number
+  created_at: string
+  updated_at: string
+  menu_categories?: Pick<MenuCategory, 'name' | 'slug'> | null
+  menu_item_variants: MenuItemVariant[]
+}
+
+export interface CartItem {
+  id: string
+  menu_item_id?: string
+  variant_id?: string
+  category_name?: string
   pizza_name: string
   pizza_image_url: string
   size: string
   quantity: number
   unit_price: number
-  toppings: { name: string; price: number }[]
+  toppings: { id?: string; name: string; price: number }[]
+  line_total: number
+}
+
+export interface OrderItemData {
+  menu_item_id: string
+  variant_id: string
+  pizza_name: string
+  pizza_image_url: string
+  category_name: string
+  size: string
+  quantity: number
+  unit_price: number
+  toppings: { id: string; name: string; price: number }[]
   line_total: number
 }
 
@@ -54,18 +96,28 @@ export interface Order {
   total: number
   created_at: string
   updated_at: string
+  user_id?: string | null
+  address_street?: string | null
+  address_house_number?: string | null
+  postal_code?: string | null
+  city?: string | null
+  delivery_time?: string | null
+  delivery_instructions?: string | null
   order_items?: OrderItem[]
 }
 
 export interface OrderItem {
   id: string
   order_id: string
+  menu_item_id?: string | null
+  variant_id?: string | null
   pizza_name: string
   pizza_image_url: string | null
+  category_name: string
   size: string
   quantity: number
   unit_price: number
-  toppings: { name: string; price: number }[]
+  toppings: { id?: string; name: string; price: number }[]
   line_total: number
 }
 
@@ -102,3 +154,46 @@ export const STATUS_FLOW: OrderStatus[] = [
   'unterwegs',
   'abgeschlossen',
 ]
+
+export type LoyaltyRuleType = 'orders' | 'spend' | 'item'
+
+export interface LoyaltyProgram {
+  id: string
+  name: string
+  description: string
+  reward_description: string
+  rule_type: LoyaltyRuleType
+  target_value: number
+  target_item_name: string
+  stamp_goal: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface LoyaltyProgress {
+  user_id: string
+  program_id: string
+  current_stamps: number
+  updated_at: string
+  loyalty_programs?: LoyaltyProgram
+}
+
+export interface LoyaltyCard {
+  id: string
+  user_id: string
+  card_code: string
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface LoyaltyVoucher {
+  id: string
+  code: string
+  reward_description: string
+  status: 'available' | 'reserved' | 'used' | 'cancelled'
+  expires_at: string | null
+  used_at: string | null
+  created_at: string
+}

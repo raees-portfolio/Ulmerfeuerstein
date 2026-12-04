@@ -5,8 +5,12 @@ import { CartProvider } from './context/CartContext'
 import { AuthProvider } from './context/AuthContext'
 import './index.css'
 import Home from './pages/Home'
+import Menu from './pages/Menu'
 import Checkout from './pages/Checkout'
 import OrderConfirmation from './pages/OrderConfirmation'
+import Account from './pages/Account'
+import Datenschutz from './pages/Datenschutz'
+import Impressum from './pages/Impressum'
 import AdminLogin from './pages/admin/AdminLogin'
 import AdminDashboard from './pages/admin/AdminDashboard'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -14,12 +18,16 @@ import ProtectedRoute from './components/ProtectedRoute'
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <AuthProvider>
-        <CartProvider>
+      <CartProvider>
+        <AuthProvider>
           <Routes>
             <Route path="/" element={<Home />} />
+            <Route path="/menu" element={<Menu />} />
             <Route path="/checkout" element={<Checkout />} />
+            <Route path="/konto" element={<Account />} />
             <Route path="/bestellt/:orderNumber" element={<OrderConfirmation />} />
+            <Route path="/datenschutz" element={<Datenschutz />} />
+            <Route path="/impressum" element={<Impressum />} />
             <Route path="/admin" element={<AdminLogin />} />
             <Route
               path="/admin/dashboard"
@@ -30,8 +38,8 @@ createRoot(document.getElementById('root')!).render(
               }
             />
           </Routes>
-        </CartProvider>
-      </AuthProvider>
+        </AuthProvider>
+      </CartProvider>
     </BrowserRouter>
   </StrictMode>
 )

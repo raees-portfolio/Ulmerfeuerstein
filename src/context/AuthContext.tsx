@@ -1,11 +1,30 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import { User, Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { requestBrowserNotifications } from '../lib/notifications'
 
 interface UserProfile {
+  first_name: string
+  last_name: string
   full_name: string
   phone: string
   address: string
+  street: string
+  house_number: string
+  postal_code: string
+  city: string
+  delivery_instructions: string
+}
+
+interface CustomerProfileInput {
+  first_name: string
+  last_name: string
+  phone: string
+  street: string
+  house_number: string
+  postal_code: string
+  city: string
+  delivery_instructions: string
 }
 
 interface AuthContextType {
@@ -14,9 +33,9 @@ interface AuthContextType {
   profile: UserProfile | null
   loading: boolean
   signIn: (email: string, password: string) => Promise<{ error: any }>
-  signUp: (email: string, password: string, fullName: string, phone: string, address: string) => Promise<{ error: any }>
+  signUp: (email: string, password: string, profile: CustomerProfileInput, deliveryCheckId: string | null) => Promise<{ error: any; confirmationRequired: boolean }>
   signOut: () => Promise<void>
-  updateProfile: (profile: UserProfile) => Promise<{ error: any }>
+  updateProfile: (profile: CustomerProfileInput, deliveryCheckId: string | null) => Promise<{ error: any }>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -76,27 +95,20 @@ const fetchProfile = async (userId: string) => {
 
   const signIn = async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (!error) void requestBrowserNotifications()
     return { error }
   }
 
-  const signUp = async (email: string, password: string, fullName: string, phone: string, address: string) => {
-    const { data, error } = await supabase.auth.signUp({ email, password })
-    if (error) return { error }
-
-    if (data.user) {
-      // Profil in der profiles-Tabelle anlegen
-      const { error: profileError } = await supabase.from('profiles').insert([
-        {
-          id: data.user.id,
-          full_name: fullName,
-          phone: phone,
-          address: address
-        }
-      ])
-      if (profileError) return { error: profileError }
-    }
-
-    return { error: null }
+  const signUp = async (email: string, password: string, customerProfile: CustomerProfileInput, deliveryCheckId: string | null) => {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { ...customerProfile, full_name: `${customerProfile.first_name} ${customerProfile.last_name}`, delivery_check_id: deliveryCheckId },
+        emailRedirectTo: window.location.origin,
+      },
+    })
+    return { error, confirmationRequired: !error && !data.session }
   }
 
   const signOut = async () => {
@@ -104,19 +116,20 @@ const fetchProfile = async (userId: string) => {
     setProfile(null)
   }
 
-  const updateProfile = async (updatedData: UserProfile) => {
+  const updateProfile = async (updatedData: CustomerProfileInput, deliveryCheckId: string | null) => {
     if (!user) return { error: 'Nicht eingeloggt' }
 
-    const { error } = await supabase
-      .from('profiles')
-      .upsert({
-        id: user.id,
-        ...updatedData,
-        updated_at: new Date()
-      })
+    const { error } = await supabase.rpc('save_customer_profile', {
+      p_profile: { ...updatedData, delivery_check_id: deliveryCheckId },
+    })
 
     if (!error) {
-      setProfile(updatedData)
+      setProfile({
+        ...updatedData,
+        full_name: `${updatedData.first_name} ${updatedData.last_name}`,
+        address: updatedData.street ? `${updatedData.street} ${updatedData.house_number}, ${updatedData.postal_code} ${updatedData.city}` : '',
+        delivery_instructions: updatedData.delivery_instructions,
+      })
     }
     return { error }
   }

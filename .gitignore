@@ -1,5 +1,8 @@
 node_modules/
 .env
+dist/
+*.tsbuildinfo
+supabase/.temp/
 vite.config.js.timestamp-*.mjs
 vite.config.mjs.timestamp-*.mjs
 vite.config.cjs.timestamp-*.mjs
