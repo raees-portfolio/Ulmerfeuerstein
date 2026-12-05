@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Check, Minus, Plus, ShoppingBag, X } from 'lucide-react'
 import { MenuItem, Topping } from '../types'
 import { useCart } from '../context/CartContext'
@@ -35,9 +36,21 @@ const SCALLOP = (() => {
 const splitIngredients = (value: string | null | undefined) =>
   (value || '').split(/[,;·]/).map(part => part.trim()).filter(Boolean)
 
-function PlateImage({ item, size, filterId }: { item: MenuItem; size: string; filterId: string }) {
+const MODAL_STYLES = `
+  @keyframes pc-fade { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes pc-sheet { from { transform: translateY(100%) } to { transform: translateY(0) } }
+  @keyframes pc-pop { from { opacity: 0; transform: translateY(16px) scale(.97) } to { opacity: 1; transform: none } }
+  @keyframes pc-plate { from { opacity: 0; transform: rotate(-40deg) scale(.8) } to { opacity: 1; transform: none } }
+  .pc-overlay { animation: pc-fade .25s ease-out both }
+  .pc-panel { animation: pc-sheet .45s cubic-bezier(.2,.8,.2,1) both }
+  @media (min-width: 768px) { .pc-panel { animation: pc-pop .35s cubic-bezier(.2,.8,.2,1) both } }
+  .pc-plate { animation: pc-plate .7s .1s cubic-bezier(.2,.8,.2,1) both }
+  @media (prefers-reduced-motion: reduce) { .pc-overlay, .pc-panel, .pc-plate { animation: none } }
+`
+
+function PlateImage({ item, className, filterId, hoverSpin = false }: { item: MenuItem; className: string; filterId: string; hoverSpin?: boolean }) {
   return (
-    <div className={`relative ${size}`}>
+    <div className={`relative ${className}`}>
       <svg viewBox="0 0 200 200" className="absolute inset-[-9%] h-[118%] w-[118%]" aria-hidden>
         <defs>
           <filter id={filterId} x="-20%" y="-20%" width="140%" height="140%">
@@ -53,12 +66,26 @@ function PlateImage({ item, size, filterId }: { item: MenuItem; size: string; fi
             src={item.image_url}
             alt={item.name}
             loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:rotate-[14deg] group-hover:scale-110"
+            className={`h-full w-full object-cover transition-transform duration-700 ease-out ${hoverSpin ? 'group-hover:rotate-[14deg] group-hover:scale-110' : ''}`}
           />
         ) : (
           <div className="grid h-full w-full place-items-center bg-pizza-cream-dark/60 text-4xl" aria-hidden="true">🍕</div>
         )}
       </div>
+    </div>
+  )
+}
+
+function SectionTitle({ title, hint, required = false }: { title: string; hint?: string; required?: boolean }) {
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <div>
+        <h3 style={SERIF} className="text-lg font-bold text-pizza-charcoal">{title}</h3>
+        {hint && <p className="text-xs text-gray-400">{hint}</p>}
+      </div>
+      <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${required ? 'bg-pizza-red/10 text-pizza-red' : 'bg-gray-100 text-gray-500'}`}>
+        {required ? 'Pflicht' : 'Optional'}
+      </span>
     </div>
   )
 }
@@ -116,6 +143,188 @@ export default function PizzaCard({ item, toppings }: Props) {
     }, 1200)
   }
 
+  /* ====================== Bestell-Fenster ====================== */
+  const modal = (
+    <div
+      className="pc-overlay fixed inset-0 z-[100] flex items-end justify-center bg-black/70 backdrop-blur-sm md:items-center md:p-6"
+      onClick={event => {
+        // Klicks im Fenster nicht bis zur Karte durchreichen (sonst öffnet sie sich sofort wieder)
+        event.stopPropagation()
+        if (event.target === event.currentTarget) setSelected(false)
+      }}
+    >
+      <style>{MODAL_STYLES}</style>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`item-${item.id}-title`}
+        className="pc-panel flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[1.75rem] bg-white shadow-2xl md:grid md:max-h-[86vh] md:max-w-4xl md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:rounded-[2rem]"
+      >
+        {/* ---------- Produkt (dunkel, wie der Hero) ---------- */}
+        <div className="relative shrink-0 overflow-hidden bg-[#232323] text-white">
+          <div aria-hidden className="absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(255,255,255,0.07),transparent_50%),radial-gradient(circle_at_85%_95%,rgba(214,40,30,0.25),transparent_55%)]" />
+
+          {/* Griff + Schließen (Handy) */}
+          <div aria-hidden className="relative mx-auto mt-2.5 h-1.5 w-11 rounded-full bg-white/25 md:hidden" />
+          <button
+            type="button"
+            onClick={() => setSelected(false)}
+            className="absolute right-3 top-3 z-10 grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/15 transition hover:bg-white hover:text-pizza-charcoal md:hidden"
+            aria-label="Schließen"
+          >
+            <X className="h-4 w-4" />
+          </button>
+
+          <div className="relative flex items-center gap-4 px-5 pb-5 pt-3 md:h-full md:flex-col md:justify-center md:gap-0 md:px-8 md:py-10 md:text-center">
+            <div className="pc-plate shrink-0 p-2 md:mb-7 md:p-0">
+              <PlateImage item={item} className="h-24 w-24 md:h-60 md:w-60" filterId={`pc-modal-${item.id}`} />
+            </div>
+            <div className="min-w-0 flex-1 md:flex-none">
+              {item.menu_categories?.name && (
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.35em] text-white/50 md:text-[11px]">{item.menu_categories.name}</p>
+              )}
+              <h2 id={`item-${item.id}-title`} style={SERIF} className="break-words text-2xl font-bold leading-tight text-white md:text-4xl">
+                {item.name}
+              </h2>
+              {item.description && <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-white/70 md:line-clamp-none md:mx-auto md:max-w-xs">{item.description}</p>}
+              {ingredients.length > 0 && (
+                <ul className="mt-5 hidden flex-wrap justify-center gap-1.5 md:flex">
+                  {ingredients.map(ingredient => (
+                    <li key={ingredient} className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] text-white/80 ring-1 ring-white/10">{ingredient}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* ---------- Auswahl ---------- */}
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="hidden shrink-0 items-center justify-between border-b border-gray-100 px-7 py-4 md:flex">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-gray-400">Zusammenstellen</p>
+            <button type="button" onClick={() => setSelected(false)} className="grid h-9 w-9 place-items-center rounded-full bg-gray-100 text-pizza-charcoal transition hover:rotate-90 hover:bg-pizza-red hover:text-white" aria-label="Schließen">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-5 py-6 md:px-7">
+            {ingredients.length > 0 && (
+              <div className="md:hidden">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.25em] text-gray-400">Zutaten</p>
+                <ul className="flex flex-wrap gap-1.5">
+                  {ingredients.map(ingredient => (
+                    <li key={ingredient} className="rounded-full bg-pizza-cream px-2.5 py-1 text-xs text-pizza-charcoal/75">{ingredient}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Größe */}
+            <div>
+              <SectionTitle title="Größe" hint="Bitte eine auswählen" required />
+              {variants.length ? (
+                <div className={`grid gap-2.5 ${variants.length >= 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                  {variants.map(variant => {
+                    const active = selectedVariant?.id === variant.id
+                    return (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        onClick={() => setSelectedVariantId(variant.id)}
+                        disabled={getValidPrice(variant.price) === null}
+                        aria-pressed={active}
+                        className={`relative min-w-0 rounded-2xl border-2 px-3 py-3.5 text-left transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${
+                          active ? 'border-pizza-red bg-pizza-red/[0.06] shadow-[0_8px_24px_-12px_rgba(214,40,30,0.6)]' : 'border-gray-200 bg-white hover:border-gray-300'
+                        }`}
+                      >
+                        <span className={`absolute right-2.5 top-2.5 grid h-5 w-5 place-items-center rounded-full border-2 transition-all ${active ? 'border-pizza-red bg-pizza-red text-white' : 'border-gray-300'}`}>
+                          {active && <Check className="h-3 w-3" strokeWidth={3} />}
+                        </span>
+                        <span className="block truncate pr-6 text-[15px] font-bold text-pizza-charcoal">{variant.name}</span>
+                        <span className={`mt-0.5 block text-sm font-semibold ${active ? 'text-pizza-red' : 'text-gray-500'}`}>{formatPrice(variant.price)}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : <p role="alert" className="text-sm text-red-700">Für dieses Gericht ist keine aktive Preisvariante verfügbar.</p>}
+            </div>
+
+            {/* Extras */}
+            {availableToppings.length > 0 && (
+              <div>
+                <SectionTitle
+                  title="Extras"
+                  hint={selectedToppings.length ? `${selectedToppings.length} gewählt · +${formatPrice(toppingsTotal)}` : 'Mach sie zu deiner Pizza'}
+                />
+                <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-200">
+                  {availableToppings.map(topping => {
+                    const isSelected = selectedToppings.some(selectedTopping => selectedTopping.id === topping.id)
+                    const price = getValidPrice(topping.price)
+                    return (
+                      <li key={topping.id}>
+                        <button
+                          type="button"
+                          onClick={() => toggleTopping(topping)}
+                          disabled={price === null}
+                          aria-pressed={isSelected}
+                          className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${isSelected ? 'bg-pizza-red/[0.04]' : 'hover:bg-gray-50'}`}
+                        >
+                          <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 transition-all ${isSelected ? 'border-pizza-red bg-pizza-red text-white' : 'border-gray-300'}`}>
+                            {isSelected && <Check className="h-3 w-3" strokeWidth={3} />}
+                          </span>
+                          <span className={`min-w-0 flex-1 truncate text-sm ${isSelected ? 'font-semibold text-pizza-charcoal' : 'text-pizza-charcoal/85'}`}>{topping.name}</span>
+                          <span className="shrink-0 text-sm tabular-nums text-gray-500">{price === null ? 'Preis fehlt' : `+ ${formatPrice(price)}`}</span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          {/* ---------- Fixe Leiste unten ---------- */}
+          <div className="shrink-0 border-t border-gray-100 bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 shadow-[0_-12px_30px_-20px_rgba(0,0,0,0.25)] md:px-7 md:pb-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-14 shrink-0 items-center rounded-full border border-gray-200 bg-white px-1">
+                <button type="button" onClick={() => setQuantity(current => Math.max(1, current - 1))} disabled={quantity <= 1} className="grid h-11 w-11 place-items-center rounded-full text-pizza-charcoal transition hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent" aria-label="Menge verringern">
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="w-7 text-center text-lg font-bold tabular-nums" aria-live="polite">{quantity}</span>
+                <button type="button" onClick={() => setQuantity(current => Math.min(20, current + 1))} disabled={quantity >= 20} className="grid h-11 w-11 place-items-center rounded-full text-pizza-charcoal transition hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent" aria-label="Menge erhöhen">
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleAddToCart}
+                disabled={added || total === null}
+                className={`flex h-14 min-w-0 flex-1 items-center justify-between gap-2 rounded-full pl-5 pr-2 font-bold text-white transition-all duration-300 active:scale-[0.98] disabled:cursor-not-allowed ${
+                  added ? 'bg-pizza-green' : 'bg-pizza-red shadow-lg shadow-pizza-red/30 hover:bg-pizza-red-dark'
+                } ${total === null ? 'opacity-50' : ''}`}
+              >
+                {added ? (
+                  <span className="flex w-full items-center justify-center gap-2 pr-3"><Check className="h-5 w-5" /> Hinzugefügt</span>
+                ) : total === null ? (
+                  <span className="w-full truncate pr-3 text-center">Preis nicht verfügbar</span>
+                ) : (
+                  <>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <ShoppingBag className="h-5 w-5 shrink-0" />
+                      <span className="truncate">Hinzufügen</span>
+                    </span>
+                    <span className="shrink-0 rounded-full bg-white/20 px-3.5 py-2 text-[15px] tabular-nums">{formatPrice(total)}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+
   return (
     <>
       {/* ====================== Karte ====================== */}
@@ -124,9 +333,8 @@ export default function PizzaCard({ item, toppings }: Props) {
         onClick={() => setSelected(true)}
       >
         <div className="relative mx-auto -mt-24 mb-4">
-          <PlateImage item={item} size="h-44 w-44 sm:h-48 sm:w-48" filterId={`pc-brush-${item.id}`} />
+          <PlateImage item={item} className="h-44 w-44 sm:h-48 sm:w-48" filterId={`pc-brush-${item.id}`} hoverSpin />
 
-          {/* Preis-Badge */}
           <div className="absolute -right-6 top-1 h-[4.6rem] w-[4.6rem] transition-transform duration-500 group-hover:rotate-12 group-hover:scale-110">
             <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full drop-shadow-lg" aria-hidden>
               <polygon points={SCALLOP} fill="#d6281e" />
@@ -182,160 +390,8 @@ export default function PizzaCard({ item, toppings }: Props) {
         </div>
       </article>
 
-      {/* ====================== Auswahl-Fenster ====================== */}
-      {selected && (
-        <div
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm animate-fade-in sm:items-center sm:p-4"
-          onClick={event => { if (event.target === event.currentTarget) setSelected(false) }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={`item-${item.id}-title`}
-            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[2rem] bg-white shadow-2xl animate-slide-up sm:rounded-[2rem] md:grid md:max-h-[88vh] md:grid-cols-[0.95fr_1.05fr]"
-          >
-            {/* linke Seite – dunkel wie der Hero */}
-            <div className="relative shrink-0 overflow-hidden bg-[#232323] px-6 pb-6 pt-8 text-center text-white md:flex md:flex-col md:items-center md:justify-center md:px-8 md:py-10">
-              <div aria-hidden className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.06),transparent_50%),radial-gradient(circle_at_80%_90%,rgba(200,35,27,0.18),transparent_55%)]" />
-              <button
-                type="button"
-                onClick={() => setSelected(false)}
-                className="absolute right-4 top-4 z-10 grid h-10 w-10 place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/15 transition hover:bg-white hover:text-pizza-charcoal md:hidden"
-                aria-label="Schließen"
-              >
-                <X className="h-5 w-5" />
-              </button>
-              <div className="relative mx-auto mb-5 flex justify-center">
-                <PlateImage item={item} size="h-32 w-32 sm:h-40 sm:w-40 md:h-56 md:w-56" filterId={`pc-modal-brush-${item.id}`} />
-              </div>
-              <div className="relative">
-                {item.menu_categories?.name && <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.4em] text-white/50">{item.menu_categories.name}</p>}
-                <h2 id={`item-${item.id}-title`} style={SERIF} className="text-3xl font-bold uppercase leading-tight text-pizza-red md:text-4xl">{item.name}</h2>
-                {item.description && <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-white/75">{item.description}</p>}
-                {ingredients.length > 0 && (
-                  <ul className="mt-4 hidden flex-wrap justify-center gap-1.5 sm:flex">
-                    {ingredients.map(ingredient => (
-                      <li key={ingredient} className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] text-white/80 ring-1 ring-white/10">{ingredient}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-
-            {/* rechte Seite – Auswahl */}
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="hidden items-center justify-between border-b border-pizza-cream-dark/60 px-6 py-4 md:flex">
-                <p className="text-xs font-semibold uppercase tracking-[0.35em] text-pizza-charcoal/50">Zusammenstellen</p>
-                <button type="button" onClick={() => setSelected(false)} className="grid h-9 w-9 place-items-center rounded-full bg-pizza-cream text-pizza-charcoal transition hover:bg-pizza-red hover:text-white" aria-label="Schließen">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
-                {ingredients.length > 0 && (
-                  <div className="sm:hidden">
-                    <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-gray-400">Zutaten</p>
-                    <p className="text-sm text-pizza-charcoal">{item.ingredients}</p>
-                  </div>
-                )}
-
-                <div>
-                  <p style={SERIF} className="mb-3 text-lg font-bold text-pizza-charcoal">Größe wählen</p>
-                  {variants.length ? (
-                    <div className="grid grid-cols-2 gap-3">
-                      {variants.map(variant => {
-                        const active = selectedVariant?.id === variant.id
-                        return (
-                          <button
-                            key={variant.id}
-                            type="button"
-                            onClick={() => setSelectedVariantId(variant.id)}
-                            disabled={getValidPrice(variant.price) === null}
-                            aria-pressed={active}
-                            className={`relative rounded-2xl border-2 p-4 text-center transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-50 ${
-                              active ? 'border-pizza-red bg-pizza-red text-white shadow-lg shadow-pizza-red/25' : 'border-pizza-cream-dark bg-white hover:-translate-y-0.5 hover:border-pizza-red/50'
-                            }`}
-                          >
-                            {active && <span className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-white text-pizza-red"><Check className="h-3 w-3" /></span>}
-                            <span className="block text-lg font-bold">{variant.name}</span>
-                            <span className={`text-sm font-semibold ${active ? 'text-white/90' : 'text-pizza-red'}`}>{formatPrice(variant.price)}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  ) : <p role="alert" className="text-sm text-red-700">Für dieses Gericht ist keine aktive Preisvariante verfügbar.</p>}
-                </div>
-
-                {availableToppings.length > 0 && (
-                  <div>
-                    <div className="mb-3 flex items-baseline justify-between">
-                      <p style={SERIF} className="text-lg font-bold text-pizza-charcoal">Extras</p>
-                      {selectedToppings.length > 0 && <span className="text-xs font-semibold text-pizza-green">{selectedToppings.length} gewählt · +{formatPrice(toppingsTotal)}</span>}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {availableToppings.map(topping => {
-                        const isSelected = selectedToppings.some(selectedTopping => selectedTopping.id === topping.id)
-                        const price = getValidPrice(topping.price)
-                        return (
-                          <button
-                            key={topping.id}
-                            type="button"
-                            onClick={() => toggleTopping(topping)}
-                            disabled={price === null}
-                            aria-pressed={isSelected}
-                            className={`inline-flex items-center gap-1.5 rounded-full border-2 px-3.5 py-1.5 text-sm transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${
-                              isSelected ? 'border-pizza-green bg-pizza-green text-white' : 'border-pizza-cream-dark bg-white text-pizza-charcoal hover:border-pizza-green/60'
-                            }`}
-                          >
-                            {isSelected ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5 text-gray-400" />}
-                            <span className="font-medium">{topping.name}</span>
-                            <span className={`text-xs ${isSelected ? 'text-white/85' : 'text-gray-400'}`}>{price === null ? 'Preis fehlt' : `+${formatPrice(price)}`}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between rounded-2xl bg-pizza-cream/70 px-4 py-3">
-                  <p style={SERIF} className="text-lg font-bold text-pizza-charcoal">Menge</p>
-                  <div className="flex items-center gap-1 rounded-full bg-white p-1 shadow-sm ring-1 ring-black/5">
-                    <button type="button" onClick={() => setQuantity(current => Math.max(1, current - 1))} disabled={quantity <= 1} className="grid h-9 w-9 place-items-center rounded-full text-pizza-charcoal transition hover:bg-pizza-red hover:text-white disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-pizza-charcoal" aria-label="Menge verringern">
-                      <Minus className="h-4 w-4" />
-                    </button>
-                    <span className="w-8 text-center text-lg font-bold tabular-nums" aria-live="polite">{quantity}</span>
-                    <button type="button" onClick={() => setQuantity(current => Math.min(20, current + 1))} disabled={quantity >= 20} className="grid h-9 w-9 place-items-center rounded-full text-pizza-charcoal transition hover:bg-pizza-red hover:text-white disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-pizza-charcoal" aria-label="Menge erhöhen">
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="shrink-0 border-t border-pizza-cream-dark/60 bg-white px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
-                <button
-                  type="button"
-                  onClick={handleAddToCart}
-                  disabled={added || total === null}
-                  className={`flex w-full items-center justify-between gap-3 rounded-2xl px-5 py-4 text-lg font-bold text-white transition-all duration-300 active:scale-[0.98] disabled:cursor-not-allowed ${
-                    added ? 'bg-pizza-green' : 'bg-pizza-red shadow-xl shadow-pizza-red/25 hover:bg-pizza-red-dark'
-                  } ${total === null ? 'opacity-50' : ''}`}
-                >
-                  {added ? (
-                    <span className="flex w-full items-center justify-center gap-2"><Check className="h-5 w-5" /> Hinzugefügt!</span>
-                  ) : total === null ? (
-                    <span className="w-full text-center">Preis nicht verfügbar</span>
-                  ) : (
-                    <>
-                      <span className="flex items-center gap-2"><ShoppingBag className="h-5 w-5" /> In den Warenkorb</span>
-                      <span className="rounded-xl bg-white/15 px-3 py-1 tabular-nums">{formatPrice(total)}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
-      )}
+      {/* Das Fenster wird direkt an <body> gehängt – so kann es nie im Karussell abgeschnitten werden */}
+      {selected && createPortal(modal, document.body)}
     </>
   )
 }

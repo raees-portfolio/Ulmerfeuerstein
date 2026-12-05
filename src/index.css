@@ -115,6 +115,10 @@ video {
   padding-bottom: 5.25rem;
 }
 
+.pizza-modal-open .mobile-cart-bar {
+  display: none;
+}
+
 .mobile-nav-link {
   transform: translateY(18px);
   opacity: 0;

@@ -6,6 +6,8 @@ import Footer from '../components/Footer'
 import PizzaCard from '../components/PizzaCard'
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Flame,
   MapPin,
@@ -232,6 +234,7 @@ export default function Home() {
   const [category, setCategory] = useState('alle')
   const [openNow, setOpenNow] = useState(isOpenNow)
   const [heroSrc, setHeroSrc] = useState(HERO_IMAGE)
+  const menuTrackRef = useRef<HTMLDivElement>(null)
 
   const loadData = useCallback(async () => {
     const [itemRes, toppingRes] = await Promise.all([
@@ -288,6 +291,13 @@ export default function Home() {
     `${item.name} ${item.description} ${item.ingredients}`.toLocaleLowerCase('de-DE')
       .includes(search.trim().toLocaleLowerCase('de-DE'))
   )
+
+  const scrollMenuTrack = (direction: -1 | 1) => {
+    menuTrackRef.current?.scrollBy({
+      left: direction * Math.min(window.innerWidth * 0.82, 360),
+      behavior: 'smooth',
+    })
+  }
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-pizza-cream">
@@ -510,9 +520,9 @@ export default function Home() {
 
         <div className="mx-auto mt-10 max-w-7xl px-4 sm:px-6">
           {loading ? (
-            <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-8">
+            <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {Array.from({ length: 6 }, (_, index) => (
-                <div key={index} className="mt-24 flex flex-col items-center rounded-[2rem] bg-white px-5 pb-6 ring-1 ring-black/5">
+                <div key={index} className="mt-24 flex w-[82vw] max-w-[20rem] shrink-0 snap-start flex-col items-center rounded-[2rem] bg-white px-5 pb-6 ring-1 ring-black/5 sm:w-[18.5rem]">
                   <div className="-mt-24 mb-5 h-44 w-44 animate-pulse rounded-full bg-pizza-cream-dark/60 sm:h-48 sm:w-48" />
                   <div className="h-3 w-20 animate-pulse rounded-full bg-pizza-cream-dark/40" />
                   <div className="mt-3 h-6 w-2/3 animate-pulse rounded-full bg-pizza-cream-dark/60" />
@@ -530,9 +540,23 @@ export default function Home() {
                 {filteredItems.length} {filteredItems.length === 1 ? 'Gericht' : 'Gerichte'}
                 {category !== 'alle' && <> in <span className="font-semibold text-pizza-charcoal">{categories.find(entry => entry.slug === category)?.name}</span></>}
               </p>
-              <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-8">
+              <div className="mb-3 flex items-center justify-between">
+                <p className="text-xs font-semibold text-gray-400">Wischen für mehr</p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => scrollMenuTrack(-1)} className="grid h-10 w-10 place-items-center rounded-full bg-white text-pizza-charcoal ring-1 ring-pizza-cream-dark transition hover:border-pizza-red hover:text-pizza-red" aria-label="Vorherige Gerichte">
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button type="button" onClick={() => scrollMenuTrack(1)} className="grid h-10 w-10 place-items-center rounded-full bg-pizza-red text-white shadow-md shadow-pizza-red/20 transition hover:bg-pizza-red-dark" aria-label="Weitere Gerichte">
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+              <div
+                ref={menuTrackRef}
+                className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
                 {filteredItems.map((item, index) => (
-                  <Reveal key={item.id} delay={(index % 3) * 100} className="flex h-full flex-col [&>*]:flex-1">
+                  <Reveal key={item.id} delay={(index % 4) * 70} className="flex w-[82vw] max-w-[20rem] shrink-0 snap-start flex-col sm:w-[18.5rem] [&>*]:flex-1">
                     <PizzaCard item={item} toppings={toppings} />
                   </Reveal>
                 ))}
@@ -551,7 +575,7 @@ export default function Home() {
       </section>
 
       {/* ======================= SO GEHT'S ======================= */}
-      <section className="relative isolate overflow-hidden bg-[#232323] py-20 text-white sm:py-24">
+      <section id="ablauf" className="relative isolate overflow-hidden bg-[#232323] py-14 text-white sm:py-16">
         <Doodles />
         <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
           <Reveal className="mx-auto mb-14 max-w-2xl text-center">
@@ -584,7 +608,7 @@ export default function Home() {
       </section>
 
       {/* ======================= ÜBER UNS ======================= */}
-      <section id="ueber-uns" className="scroll-mt-20 bg-white py-20 sm:py-28">
+      <section id="ueber-uns" className="scroll-mt-20 bg-white py-14 sm:py-16">
         <div className="mx-auto grid max-w-7xl items-center gap-16 px-4 sm:px-6 md:grid-cols-2 lg:gap-20">
           <Reveal className="relative mx-auto w-full max-w-md md:max-w-none">
             <div className="relative aspect-square">
@@ -638,7 +662,7 @@ export default function Home() {
       </section>
 
       {/* ======================= CALL TO ACTION ======================= */}
-      <section className="px-4 py-16 sm:px-6 sm:py-20">
+      <section className="px-4 py-14 sm:px-6 sm:py-16">
         <Reveal className="mx-auto max-w-6xl">
           <div className="relative isolate overflow-hidden rounded-[2rem] bg-pizza-red px-6 py-14 text-center text-white shadow-2xl shadow-pizza-red/30 sm:px-12 sm:py-16">
             <TomatoSlice className="uf-float absolute -left-6 -top-6 h-24 w-24 opacity-90 [--r:20deg]" />
