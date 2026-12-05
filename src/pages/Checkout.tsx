@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import AuthModal from '../components/AuthModal'
 import AddressFields from '../components/AddressFields'
 import { AddressErrors, DeliveryAddress, validateDeliveryAddress, validatePersonName, validatePhone } from '../lib/address'
-import { checkDeliveryAddress, DeliveryValidationError } from '../lib/delivery'
+import { DeliveryValidationError } from '../lib/delivery'
 import { getScheduledSlots } from '../lib/scheduling'
 
 export default function Checkout() {
@@ -105,10 +105,7 @@ export default function Checkout() {
     setSubmitting(true)
 
     try {
-      let deliveryCheckId: string | null = null
-      if (type === 'lieferung') {
-        deliveryCheckId = await checkDeliveryAddress(address)
-      }
+      const deliveryCheckId: string | null = null
 
       const { data, error: orderError } = await supabase.rpc('place_order', {
         p_order: {
