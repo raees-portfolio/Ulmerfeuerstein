@@ -106,15 +106,25 @@ const fetchProfile = async (userId: string) => {
   }
 
   const signUp = async (email: string, password: string, customerProfile: CustomerProfileInput, deliveryCheckId: string | null) => {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { ...customerProfile, full_name: `${customerProfile.first_name} ${customerProfile.last_name}`, delivery_check_id: deliveryCheckId },
-        emailRedirectTo: getAppUrl(),
+    const { data, error } = await supabase.functions.invoke('register-customer', {
+      body: {
+        email,
+        password,
+        profile: {
+          ...customerProfile,
+          full_name: `${customerProfile.first_name} ${customerProfile.last_name}`,
+          delivery_check_id: deliveryCheckId,
+        },
       },
     })
-    return { error, confirmationRequired: !error && !data.session }
+    if (error) return { error, confirmationRequired: false }
+    if (!data?.created) {
+      return { error: new Error(data?.message || 'Konto konnte nicht erstellt werden.'), confirmationRequired: false }
+    }
+
+    const signInResult = await supabase.auth.signInWithPassword({ email, password })
+    if (!signInResult.error) void requestBrowserNotifications()
+    return { error: signInResult.error, confirmationRequired: false }
   }
 
   const signOut = async () => {
