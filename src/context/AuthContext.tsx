@@ -27,6 +27,12 @@ interface CustomerProfileInput {
   delivery_instructions: string
 }
 
+const getAppUrl = () => {
+  const configuredUrl = import.meta.env.VITE_APP_URL?.trim()
+  const baseUrl = configuredUrl || window.location.origin
+  return `${baseUrl.replace(/\/$/, '')}/auth/callback`
+}
+
 interface AuthContextType {
   user: User | null
   session: Session | null
@@ -105,7 +111,7 @@ const fetchProfile = async (userId: string) => {
       password,
       options: {
         data: { ...customerProfile, full_name: `${customerProfile.first_name} ${customerProfile.last_name}`, delivery_check_id: deliveryCheckId },
-        emailRedirectTo: window.location.origin,
+        emailRedirectTo: getAppUrl(),
       },
     })
     return { error, confirmationRequired: !error && !data.session }

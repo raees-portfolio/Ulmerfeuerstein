@@ -27,6 +27,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
+  const confirmationRedirectUrl = `${(import.meta.env.VITE_APP_URL?.trim() || window.location.origin).replace(/\/$/, '')}/auth/callback`
 
   if (!isOpen) return null
 
@@ -111,7 +112,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email: email.trim(),
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: confirmationRedirectUrl },
     })
     if (error) setError(error.message || 'Bestätigungslink konnte nicht gesendet werden.')
     else setNotice('Falls für diese Adresse eine Bestätigung aussteht, wurde ein neuer Link gesendet.')

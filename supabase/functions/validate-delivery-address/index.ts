@@ -154,10 +154,16 @@ async function geocode(address: AddressInput, admin: ReturnType<typeof createCli
     lang: 'de',
     limit: '10',
   })
-  const photonResponse = await fetch(`https://photon.komoot.io/api/?${photonQuery}`, {
-    headers: { 'User-Agent': 'UlmerFeuerstein-Pizzeria/1.0' },
-  })
-  if (!photonResponse.ok) throw new Error('Die Kartendienste sind vorübergehend nicht erreichbar.')
+  let photonResponse: Response
+  try {
+    photonResponse = await fetch(`https://photon.komoot.io/api/?${photonQuery}`, {
+      headers: { 'User-Agent': 'UlmerFeuerstein-Pizzeria/1.0', 'Accept-Language': 'de' },
+      signal: AbortSignal.timeout(12_000),
+    })
+  } catch {
+    return null
+  }
+  if (!photonResponse.ok) return null
   const photonResult = await photonResponse.json() as { features?: Array<{ geometry?: { coordinates?: number[] }; properties?: Record<string, string> }> }
   const photonMatches = (photonResult.features || []).map(feature => {
     const properties = feature.properties || {}
@@ -170,7 +176,7 @@ async function geocode(address: AddressInput, admin: ReturnType<typeof createCli
         house_number: properties.housenumber,
         postcode: properties.postcode,
         country_code: properties.countrycode,
-        city: properties.city || properties.locality || properties.district,
+        city: properties.city || address.city,
       },
     } satisfies NominatimResult
   })
