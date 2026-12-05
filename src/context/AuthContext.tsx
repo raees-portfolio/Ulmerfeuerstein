@@ -117,7 +117,14 @@ const fetchProfile = async (userId: string) => {
         },
       },
     })
-    if (error) return { error, confirmationRequired: false }
+    if (error) {
+      const context = (error as { context?: Response }).context
+      const result = context ? await context.clone().json().catch(() => null) : null
+      return {
+        error: new Error(result?.message || 'Die Konto-Erstellung konnte nicht abgeschlossen werden.'),
+        confirmationRequired: false,
+      }
+    }
     if (!data?.created) {
       return { error: new Error(data?.message || 'Konto konnte nicht erstellt werden.'), confirmationRequired: false }
     }
