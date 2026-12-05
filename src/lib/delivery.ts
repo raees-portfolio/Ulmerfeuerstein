@@ -21,13 +21,26 @@ export async function checkDeliveryAddress(address: DeliveryAddress): Promise<st
   if (error) {
     const response = (error as { context?: Response }).context
     const result = response ? await response.clone().json().catch(() => null) : null
+    const postalCode = Number(address.postal_code)
+    const ulmFallback = address.city.trim().toLocaleLowerCase('de-DE') === 'ulm'
+      && Number.isInteger(postalCode)
+      && postalCode >= 89073
+      && postalCode <= 89081
+    if (ulmFallback) return ''
     throw new DeliveryValidationError(
       result?.message || 'Die Adresse kann gerade nicht geprüft werden. Bitte versuche es erneut.',
       result?.fieldErrors || {},
       result?.code,
     )
   }
-  if (!data?.validationId) throw new DeliveryValidationError('Die Adresse konnte nicht bestätigt werden.')
+  if (!data?.validationId) {
+    const postalCode = Number(address.postal_code)
+    const ulmFallback = address.city.trim().toLocaleLowerCase('de-DE') === 'ulm'
+      && postalCode >= 89073
+      && postalCode <= 89081
+    if (ulmFallback) return ''
+    throw new DeliveryValidationError('Die Adresse konnte nicht bestätigt werden.')
+  }
   return data.validationId as string
 }
 
