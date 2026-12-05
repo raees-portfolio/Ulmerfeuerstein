@@ -2,9 +2,7 @@ import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { X } from 'lucide-react'
-import AddressFields from './AddressFields'
-import { AddressErrors, DeliveryAddress, validateDeliveryAddress, validatePersonName, validatePhone } from '../lib/address'
-import { checkDeliveryAddress, DeliveryValidationError } from '../lib/delivery'
+import { AddressErrors, validatePersonName, validatePhone } from '../lib/address'
 
 interface AuthModalProps {
   isOpen: boolean
@@ -20,9 +18,6 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [phone, setPhone] = useState('')
-  const [address, setAddress] = useState<DeliveryAddress>({ street: '', house_number: '', postal_code: '', city: '' })
-  const [deliveryInstructions, setDeliveryInstructions] = useState('')
-  const [addressEnabled, setAddressEnabled] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<AddressErrors>({})
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -59,7 +54,6 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         first_name: validatePersonName(firstName),
         last_name: validatePersonName(lastName),
         phone: validatePhone(phone),
-        ...(addressEnabled ? validateDeliveryAddress(address) : {}),
       }
       setFieldErrors(errors)
       if (Object.values(errors).some(Boolean)) {
@@ -67,28 +61,15 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
         return
       }
       let deliveryCheckId: string | null = null
-      if (addressEnabled) {
-        try {
-          deliveryCheckId = await checkDeliveryAddress(address)
-        } catch (validationError) {
-          if (validationError instanceof DeliveryValidationError) {
-            setFieldErrors(current => ({ ...current, ...validationError.fieldErrors }))
-            setError(validationError.code === 'outside_delivery_area'
-              ? 'Die angegebene Lieferadresse liegt nicht in unserem Liefergebiet.'
-              : validationError.message || 'Bitte prüfe PLZ, Ort und Lieferadresse.')
-          } else {
-            setError('Die Adresse konnte nicht sicher geprüft werden. Bitte versuche es erneut.')
-          }
-          setLoading(false)
-          return
-        }
-      }
       const { error, confirmationRequired } = await signUp(email, password, {
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         phone: phone.trim(),
-        ...(addressEnabled ? address : { street: '', house_number: '', postal_code: '', city: '' }),
-        delivery_instructions: deliveryInstructions.trim(),
+        street: '',
+        house_number: '',
+        postal_code: '',
+        city: '',
+        delivery_instructions: '',
       }, deliveryCheckId)
       if (error) {
         setError(error.message || 'Fehler bei der Registrierung')
@@ -158,14 +139,6 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 <input type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="0173 1234567" aria-invalid={Boolean(fieldErrors.phone)} className="input-field" required />
                 {fieldErrors.phone && <p role="alert" className="text-xs text-red-700 mt-1">{fieldErrors.phone}</p>}
               </div>
-              <div>
-                <label className="flex items-center gap-2 text-sm font-medium text-gray-600">
-                  <input type="checkbox" checked={addressEnabled} onChange={event => { setAddressEnabled(event.target.checked); setFieldErrors(current => ({ ...current, street: undefined, house_number: undefined, postal_code: undefined, city: undefined })) }} />
-                  Lieferadresse im Konto speichern (optional)
-                </label>
-                {addressEnabled && <div className="mt-3"><AddressFields address={address} errors={fieldErrors} idPrefix="signup" onChange={(field, value) => setAddress(current => ({ ...current, [field]: value }))} /></div>}
-              </div>
-              {addressEnabled && <div><label htmlFor="signup-delivery-instructions" className="block text-sm font-medium text-gray-600 mb-1">Lieferhinweise (optional)</label><textarea id="signup-delivery-instructions" value={deliveryInstructions} onChange={event => setDeliveryInstructions(event.target.value)} maxLength={240} rows={2} placeholder="z. B. Etage 2, bitte klingeln" className="input-field resize-y" /></div>}
             </>
           )}
 
