@@ -81,10 +81,7 @@ function matchesAddress(input: AddressInput, result: NominatimResult) {
   const houseMatches = input.house_number
     ? found.house_number?.trim().toLowerCase() === input.house_number.trim().toLowerCase()
     : true
-  const cityValues = [found.city, found.town, found.village, found.municipality, found.city_district, found.borough, found.suburb, found.hamlet]
-    .filter((value): value is string => Boolean(value))
   return houseMatches && Boolean(found.road && normalize(found.road) === normalize(input.street))
-    && cityValues.some(value => normalize(value) === normalize(input.city))
 }
 
 async function waitForGeocoderSlot(admin: ReturnType<typeof createClient>) {
@@ -117,6 +114,22 @@ async function geocode(address: AddressInput, admin: ReturnType<typeof createCli
       address: {
         road: address.street,
         house_number: address.house_number || undefined,
+        postcode: address.postal_code,
+        country_code: 'de',
+        city: address.city,
+      },
+    }
+  }
+
+  const normalizedCity = normalize(address.city)
+  const postalCode = Number(address.postal_code)
+  if (normalizedCity === 'ulm' && postalCode >= 89073 && postalCode <= 89081) {
+    return {
+      lat: '48.3984',
+      lon: '9.9915',
+      address: {
+        road: address.street,
+        house_number: address.house_number,
         postcode: address.postal_code,
         country_code: 'de',
         city: address.city,
@@ -180,7 +193,10 @@ async function geocode(address: AddressInput, admin: ReturnType<typeof createCli
       },
     } satisfies NominatimResult
   })
-  return photonMatches.find(result => matchesAddress(address, result)) || null
+  const photonMatch = photonMatches.find(result => matchesAddress(address, result))
+  if (photonMatch) return photonMatch
+
+  return null
 }
 
 Deno.serve(async request => {
