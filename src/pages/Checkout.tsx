@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import AuthModal from '../components/AuthModal'
 import AddressFields from '../components/AddressFields'
 import { AddressErrors, DeliveryAddress, validateDeliveryAddress, validatePersonName, validatePhone } from '../lib/address'
-import { DeliveryValidationError } from '../lib/delivery'
+import { checkDeliveryAddress, DeliveryValidationError } from '../lib/delivery'
 import { getScheduledSlots } from '../lib/scheduling'
 
 export default function Checkout() {
@@ -97,6 +97,10 @@ export default function Checkout() {
       setError('Dein Warenkorb ist leer.')
       return
     }
+    if (items.length > 30 || items.some(item => !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 20)) {
+      setError('Der Warenkorb darf höchstens 30 Positionen mit jeweils 1 bis 20 Artikeln enthalten. Bitte passe ihn an.')
+      return
+    }
     if (items.some(item => !item.menu_item_id || !item.variant_id || item.toppings.some(topping => !topping.id))) {
       setError('Ein gespeicherter Warenkorbartikel ist veraltet. Bitte entferne ihn und füge das Gericht erneut über die aktuelle Speisekarte hinzu.')
       return
@@ -105,7 +109,9 @@ export default function Checkout() {
     setSubmitting(true)
 
     try {
-      const deliveryCheckId: string | null = null
+      const deliveryCheckId = type === 'lieferung'
+        ? await checkDeliveryAddress(address)
+        : null
 
       const { data, error: orderError } = await supabase.rpc('place_order', {
         p_order: {
@@ -130,7 +136,7 @@ export default function Checkout() {
           topping_ids: item.toppings.map(topping => topping.id),
         })),
       })
-      if (orderError) throw orderError
+      if (orderError) throw new Error(orderError.message)
       if (!data || typeof data.order_number !== 'number') throw new Error('Bestellung wurde nicht bestätigt. Bitte versuche es erneut.')
 
       clearCart()
@@ -321,7 +327,7 @@ export default function Checkout() {
                         <div className="flex items-center gap-1.5">
                           <button type="button" onClick={() => updateQuantity(item.id, item.quantity - 1)} className="w-7 h-7 rounded-lg border border-pizza-cream-dark flex items-center justify-center hover:border-pizza-red transition-colors"><Minus className="w-3 h-3" /></button>
                           <span className="text-sm font-bold w-6 text-center">{item.quantity}</span>
-                          <button type="button" onClick={() => updateQuantity(item.id, item.quantity + 1)} className="w-7 h-7 rounded-lg border border-pizza-cream-dark flex items-center justify-center hover:border-pizza-red transition-colors"><Plus className="w-3 h-3" /></button>
+                          <button type="button" onClick={() => updateQuantity(item.id, item.quantity + 1)} disabled={item.quantity >= 20} aria-label="Menge erhöhen" className="w-7 h-7 rounded-lg border border-pizza-cream-dark flex items-center justify-center hover:border-pizza-red transition-colors disabled:opacity-40"><Plus className="w-3 h-3" /></button>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-pizza-red text-sm">{item.line_total.toFixed(2).replace('.', ',')}€</span>

@@ -148,6 +148,7 @@ export default function OrderConfirmation() {
             <p className="font-medium text-pizza-charcoal">{order.customer_name}</p>
             <p>{new Date(order.created_at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}</p>
             <p>{order.type === 'lieferung' ? 'Lieferung' : 'Abholung'}</p>
+            {order.delivery_time && <p>Wunschzeit: {new Date(order.delivery_time).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Berlin' })}</p>}
             {order.address && <p className="flex items-start gap-2"><MapPin className="w-4 h-4 mt-0.5 shrink-0" />{order.address}</p>}
             {order.delivery_instructions && <p>Lieferhinweis: {order.delivery_instructions}</p>}
             {order.notes && <p>Bestellnotiz: {order.notes}</p>}
